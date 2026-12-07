@@ -1,65 +1,68 @@
 from itertools import product
 
-def implies(P, Q):
-    return (not P) or Q
+
+def implies(a, b):
+    return (not a) or b
 
 
-def evaluate_kb(P, Q, R):
-    return (
-        implies(Q, P)
-        and implies(P, not Q)
-        and (Q or R)
-    )
+def tf(x):
+    return "T" if x else "F"
 
 
-def evaluate_query(choice, P, Q, R):
-    if choice == 1:
-        return R
-    elif choice == 2:
-        return implies(R, P)
-    elif choice == 3:
-        return implies(Q, R)
+# ---------- truth tables of the basic connectives ----------
+print("TRUTH TABLES OF BASIC CONNECTIVES\n")
+print("NOT\nP | ~P")
+for p in (True, False):
+    print(f"{tf(p)} | {tf(not p)}")
+
+tables = [
+    ("AND (conjunction)", "P ^ Q", lambda p, q: p and q),
+    ("OR (disjunction)", "P v Q", lambda p, q: p or q),
+    ("IMPLIES", "P -> Q", implies),
+    ("BICONDITIONAL", "P <-> Q", lambda p, q: p == q),
+]
+for name, head, f in tables:
+    print(f"\n{name}\nP Q | {head}")
+    for p, q in product((True, False), repeat=2):
+        print(f"{tf(p)} {tf(q)} |  {tf(f(p, q))}")
 
 
-def entails(choice):  
-    for P, Q, R in product([False, True], repeat=3):
-        kb = evaluate_kb(P, Q, R)
-        query = evaluate_query(choice, P, Q, R)  
-        if kb and not query:
-            return False
-    return True
+# ---------- entailment by truth-table enumeration ----------
+def entails(title, symbols, kb_sentences, query_name, query):
+    print("\n" + "=" * 60)
+    print(title)
+    print("Symbols:", ", ".join(f"{k} = {v}" for k, v in symbols.items()))
+    print("KB:", " ; ".join(n for n, _ in kb_sentences))
+    print("Query:", query_name)
+    names = list(symbols)
+    print("\n" + " ".join(names) + " | " +
+          " | ".join(n for n, _ in kb_sentences) + " | KB | Query")
+    holds = True
+    for vals in product((True, False), repeat=len(names)):
+        m = dict(zip(names, vals))
+        row = [f(m) for _, f in kb_sentences]
+        kb = all(row)
+        q = query(m)
+        print(" ".join(tf(m[n]) for n in names) + " | " +
+              "  ".join(" " + tf(r) + " " for r in row) + f" | {tf(kb)}  | {tf(q)}")
+        if kb and not q:
+            holds = False
+    print(f"\nKB entails {query_name}? ->", "YES" if holds else "NO")
 
 
-def print_truth_table():
-    print("TRUTH TABLE ENUMERATION\n")
-    print("P Q R | Q->P P->!Q Q|R | KB")
-    print("--------------------------------")
+entails(
+    "Problem 1: rain -> road wet -> accident",
+    {"P": "It is raining", "Q": "Road becomes wet", "R": "Accident may occur"},
+    [("P->Q", lambda m: implies(m["P"], m["Q"])),
+     ("Q->R", lambda m: implies(m["Q"], m["R"])),
+     ("P", lambda m: m["P"])],
+    "R (accident may occur)", lambda m: m["R"])
 
-    for P, Q, R in product([False, True], repeat=3):
-        first = implies(Q, P)
-        second = implies(P, not Q)
-        third = Q or R
-        kb = evaluate_kb(P, Q, R)
-        tf = lambda x: "T" if x else "F"
-        print(
-            f"{tf(P)} {tf(Q)} {tf(R)} |"
-            f"   {tf(first)}    {tf(second)}    "
-            f"{tf(third)} | {tf(kb)}"
-        )
-
-
-print_truth_table()
-
-print("\nENTAILMENT RESULTS")
-
-queries = {
-    1: "R",
-    2: "(R -> P)",
-    3: "(Q -> R)"
-}
-
-for choice, query in queries.items():
-    result = entails(choice)
-    answer = "YES" if result else "NO"
-
-    print(f"KB entails {query}: {answer}")
+entails(
+    "Problem 2: student studies -> passes -> gets degree",
+    {"P": "The student studies", "Q": "The student passes the exam",
+     "R": "Student gets degree"},
+    [("P->Q", lambda m: implies(m["P"], m["Q"])),
+     ("Q->R", lambda m: implies(m["Q"], m["R"])),
+     ("P", lambda m: m["P"])],
+    "R (student gets the degree)", lambda m: m["R"])

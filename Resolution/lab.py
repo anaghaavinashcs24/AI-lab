@@ -1,218 +1,167 @@
-C1 = [(True, "Food", ("?x",)),
-      (False, "Likes", ("John", "?x"))]
+# First order resolution refutation.
+# Literal  = (negated?, predicate, args);  variables start with '?'
+# Function terms are tuples:  ("f", "?x")
+import itertools
 
-C2 = [(False, "Food", ("Apple",))]
-
-C3 = [(False, "Food", ("Vegetables",))]
-
-C4 = [(True, "Eats", ("?x", "?y")),
-      (False, "Killed", ("?x",)),
-      (False, "Food", ("?y",))]
-
-C5 = [(False, "Eats", ("Anil", "Peanuts"))]
-
-C6 = [(False, "Alive", ("Anil",))]
-
-C7 = [(True, "Eats", ("Anil", "?x")),
-      (False, "Eats", ("Harry", "?x"))]
-
-C8 = [(True, "Alive", ("?x",)),
-      (True, "Killed", ("?x",))]
-
-C9 = [(False, "Killed", ("?x",)),
-      (False, "Alive", ("?x",))]
+counter = itertools.count(1)
 
 
-
-C10 = [(True, "Likes", ("John", "Peanuts"))]
-
-KB = [C1, C2, C3, C4, C5,
-      C6, C7, C8, C9, C10]
+def is_var(t):
+    return isinstance(t, str) and t.startswith("?")
 
 
+def walk(t, s):
+    while is_var(t) and t in s:
+        t = s[t]
+    return t
 
 
-def format_literal(literal):
-    neg, predicate, args = literal
-
-    text = predicate + "(" + ", ".join(args) + ")"
-
-    if neg:
-        return "~" + text
-
-    return text
-
-
-def format_clause(clause):
-    if not clause:
-        return "EMPTY CLAUSE (□)"
-
-    return " OR ".join(
-        format_literal(lit) for lit in clause
-    )
-
-
-print("KNOWLEDGE BASE IN CNF\n")
-
-for i, clause in enumerate(KB, 1):
-    print("C" + str(i) + ":", format_clause(clause))
-
-
-
-
-def is_variable(term):
-    return term.startswith("?")
-
-
-def substitute(term, substitution):
-
-    while is_variable(term) and term in substitution:
-        term = substitution[term]
-
-    return term
-
-
-def unify(term1, term2, substitution):
-
-    term1 = substitute(term1, substitution)
-    term2 = substitute(term2, substitution)
-
-    if term1 == term2:
+def occurs(v, t, s):
+    t = walk(t, s)
+    if t == v:
         return True
-
-    if is_variable(term1):
-        substitution[term1] = term2
-        return True
-
-    if is_variable(term2):
-        substitution[term2] = term1
-        return True
-
-    return False
+    return isinstance(t, tuple) and any(occurs(v, a, s) for a in t[1:])
 
 
-
-
-def apply_substitution(literal, substitution):
-
-    neg, predicate, args = literal
-
-    new_args = tuple(
-        substitute(arg, substitution) for arg in args
-    )
-
-    return (neg, predicate, new_args)
-
-
-
-
-def resolve(clause1, clause2):
-
-    for i, lit1 in enumerate(clause1):
-
-        for j, lit2 in enumerate(clause2):
-
-            neg1, pred1, args1 = lit1
-            neg2, pred2, args2 = lit2
-
-            
-            if pred1 != pred2 or neg1 == neg2:
-                continue
-
-            if len(args1) != len(args2):
-                continue
-
-            substitution = {}
-            success = True
-
-          
-            for a, b in zip(args1, args2):
-
-                if not unify(a, b, substitution):
-                    success = False
-                    break
-
-            if success:
-
-                
-                remaining = (
-                    clause1[:i] + clause1[i+1:] +
-                    clause2[:j] + clause2[j+1:]
-                )
-
-                result = [
-                    apply_substitution(lit, substitution)
-                    for lit in remaining
-                ]
-
-                
-                result = list(dict.fromkeys(result))
-
-                return result
-
+def unify(x, y, s):
+    if s is None:
+        return None
+    x, y = walk(x, s), walk(y, s)
+    if x == y:
+        return s
+    if is_var(x):
+        return None if occurs(x, y, s) else {**s, x: y}
+    if is_var(y):
+        return None if occurs(y, x, s) else {**s, y: x}
+    if isinstance(x, tuple) and isinstance(y, tuple) and x[0] == y[0] and len(x) == len(y):
+        for a, b in zip(x[1:], y[1:]):
+            s = unify(a, b, s)
+            if s is None:
+                return None
+        return s
     return None
 
 
+def subst(t, s):
+    t = walk(t, s)
+    if isinstance(t, tuple):
+        return (t[0],) + tuple(subst(a, s) for a in t[1:])
+    return t
 
 
-print("\nRESOLUTION PROCESS\n")
-
-proof = []
-
-def perform_resolution(id1, id2, clause1, clause2, new_id):
-
-    result = resolve(clause1, clause2)
-
-    print("Resolving C" + str(id1) +
-          " and C" + str(id2))
-
-    if result is None:
-        print("Resolution failed!")
-        return None
-
-    print("C" + str(new_id) + ":",
-          format_clause(result))
-
-    print()
-
-    proof.append(
-        (new_id, id1, id2, result)
-    )
-
-    return result
+def rename(clause, tag):
+    def r(t):
+        if is_var(t):
+            return t + "_" + str(tag)
+        if isinstance(t, tuple):
+            return (t[0],) + tuple(r(a) for a in t[1:])
+        return t
+    return frozenset((n, p, tuple(r(a) for a in args)) for n, p, args in clause)
 
 
-
-C11 = perform_resolution(6, 8, C6, C8, 11)
-
-
-C12 = perform_resolution(4, 5, C4, C5, 12)
-
-
-C13 = perform_resolution(12, 11, C12, C11, 13)
+def term_str(t):
+    if isinstance(t, tuple):
+        return t[0] + "(" + ",".join(term_str(a) for a in t[1:]) + ")"
+    return t.split("_")[0]
 
 
-
-C14 = perform_resolution(1, 13, C1, C13, 14)
-
-
+def lit_str(l):
+    return ("~" if l[0] else "") + l[1] + "(" + ",".join(term_str(a) for a in l[2]) + ")"
 
 
-C15 = perform_resolution(14, 10, C14, C10, 15)
+def clause_str(c):
+    return " v ".join(sorted(lit_str(l) for l in c)) if c else "[] (empty clause)"
 
 
+def resolvents(c1, c2):
+    out = []
+    for l1 in c1:
+        for l2 in c2:
+            if l1[0] != l2[0] and l1[1] == l2[1] and len(l1[2]) == len(l2[2]):
+                s = {}
+                for a, b in zip(l1[2], l2[2]):
+                    s = unify(a, b, s)
+                    if s is None:
+                        break
+                if s is None:
+                    continue
+                new = {(n, p, tuple(subst(a, s) for a in args))
+                       for n, p, args in (c1 - {l1}) | (c2 - {l2})}
+                out.append(frozenset(new))
+    return out
 
 
-print("FINAL RESULT")
+def key(c):
+    names = {}
 
-if C15 == []:
+    def r(t):
+        if is_var(t):
+            return names.setdefault(t, "?v" + str(len(names)))
+        if isinstance(t, tuple):
+            return (t[0],) + tuple(r(a) for a in t[1:])
+        return t
+    return tuple(sorted((n, p, tuple(r(a) for a in args))
+                        for n, p, args in sorted(c, key=str)))
 
-    print("Empty clause generated: □")
-    print("Contradiction obtained.")
-    print("QUERY PROVED SUCCESSFULLY!")
-    print("\nJohn likes peanuts.")
 
-else:
+def prove(title, kb, negated_goal):
+    print("=" * 66)
+    print(title)
+    print("\nKnowledge base in CNF:")
+    clauses = []
+    for c in kb:
+        clauses.append(c)
+        print(f"  C{len(clauses)}: {clause_str(c)}")
+    clauses.append(negated_goal)
+    print(f"  C{len(clauses)}: {clause_str(negated_goal)}   <- negated goal\n")
+    seen = {key(c) for c in clauses}
+    i = 0
+    while i < len(clauses):
+        for j in range(i):
+            for r in resolvents(rename(clauses[j], next(counter)),
+                                rename(clauses[i], next(counter))):
+                if key(r) in seen:
+                    continue
+                seen.add(key(r))
+                clauses.append(r)
+                print(f"  C{len(clauses)}: Resolve C{j+1} and C{i+1} -> {clause_str(r)}")
+                if not r:
+                    print("\nEmpty clause derived: the goal is PROVED by resolution.\n")
+                    return True
+        i += 1
+    print("\nNo empty clause: goal cannot be proved.\n")
+    return False
 
-    print("Query could not be proved.")
 
+def L(neg, pred, *args):
+    return (neg, pred, tuple(args))
+
+
+# ---------------- Problem 1: authentication / transaction ----------------
+x = "?x"
+kb1 = [
+    frozenset({L(True, "Username", x), L(True, "Password", x), L(False, "Auth", x)}),
+    frozenset({L(True, "Auth", x), L(True, "OTP", x), L(False, "Access", x)}),
+    frozenset({L(True, "Access", x), L(False, "Transaction", x)}),
+    frozenset({L(False, "Username", x)}),
+    frozenset({L(False, "Password", x)}),
+    frozenset({L(False, "OTP", x)}),
+]
+prove("Problem 1: prove Transaction(x)", kb1, frozenset({L(True, "Transaction", x)}))
+
+# ---------------- Problem 2: employee / project / manager ----------------
+x, y = "?x", "?y"
+fx, gxy = ("f", x), ("g", x, y)
+pre = [L(True, "E", x), L(True, "P", y), L(True, "A", x, y)]
+kb2 = [
+    frozenset(pre + [L(False, "M", fx)]),
+    frozenset(pre + [L(False, "S", fx, x)]),
+    frozenset(pre + [L(False, "R", gxy)]),
+    frozenset(pre + [L(False, "Alloc", fx, gxy, y)]),
+    frozenset({L(False, "E", "Ravi")}),
+    frozenset({L(False, "P", "Apollo")}),
+    frozenset({L(False, "A", "Ravi", "Apollo")}),
+]
+prove("Problem 2: employee Ravi is assigned to project Apollo.\n"
+      "Prove: Alloc(f(Ravi), g(Ravi,Apollo), Apollo)  (his manager allocates a resource)",
+      kb2, frozenset({L(True, "Alloc", ("f", "Ravi"), ("g", "Ravi", "Apollo"), "Apollo")}))
